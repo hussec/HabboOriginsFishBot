@@ -1,6 +1,8 @@
-"""Painel de controle do bot: python control.py"""
+"""Control panel of the bot: python control.py"""
+import json
 import os
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -8,68 +10,62 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
+import botproc
+from config import CONFIG
 from rooms import room_names
+from util import open_private, path
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 LINUX = sys.platform != "win32"
-ENV = {**os.environ, "PYTHONUNBUFFERED": "1", "QT_QPA_PLATFORM": "xcb"}  # o Qt do opencv não traz o plugin wayland
+ENV = {**os.environ, "PYTHONUNBUFFERED": "1"}
 if LINUX:
+    ENV["QT_QPA_PLATFORM"] = "xcb"  # OpenCV's Qt does not come with the wayland plugin
     ENV["GAME_DISPLAY"] = os.environ.get("GAME_DISPLAY", ":99")
+    if not re.fullmatch(r":\d+(\.\d+)?", ENV["GAME_DISPLAY"]):
+        sys.exit("GAME_DISPLAY must look like :99")
 
-procs = {}  # nome -> Popen
+procs = {}  # name -> Popen of the small tools (room, paste...)
 logs = queue.Queue()
 
 
-def run(name, args, **kw):
-    """Roda um script do projeto e manda a saída para o log."""
+def run(name, args):
+    """Run one of the project's scripts and send its output to the log."""
     stop(name)
-    p = subprocess.Popen([sys.executable, *args], cwd=HERE, env=ENV, stdout=subprocess.PIPE,
-                         stderr=subprocess.STDOUT, text=True, **kw)
+    p = subprocess.Popen([sys.executable, *args], cwd=path(), env=ENV, stdin=subprocess.DEVNULL,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     procs[name] = p
 
     def pump():
-        # a saída do bot também vai para bot.log, que o controle remoto (celular) mostra
-        botlog = open(os.path.join(HERE, "bot.log"), "a") if name == "bot" else None
         for line in p.stdout:
-            if botlog:  # o console mostra o bot.log (follow_bot_log), assim aparece também o bot aberto pelo remoto
-                botlog.write(time.strftime("%H:%M:%S ") + line)
-                botlog.flush()
-            else:
-                logs.put(f"[{name}] {line}")
-        logs.put(f"[{name}] encerrado (código {p.wait()})\n")
+            logs.put(f"[{name}] {line}")
+        code = p.wait()
+        if code > 0:
+            logs.put(f"[{name}] ended with code {code}\n")
     threading.Thread(target=pump, daemon=True).start()
-    return p
 
 
 def stop(name):
     p = procs.pop(name, None)
     if p and p.poll() is None:
         p.terminate()
-    if name == "bot":
-        subprocess.run(["pkill", "-f", "fishing_bot.py"])  # também o que o controle remoto abriu
-
-
-def running(name):
-    if name == "bot":
-        return subprocess.run(["pgrep", "-f", "fishing_bot.py"], capture_output=True).returncode == 0
-    p = procs.get(name)
-    return p is not None and p.poll() is None
 
 
 def follow_bot_log():
-    path = os.path.join(HERE, "bot.log")
-    open(path, "a").close()
-    with open(path, errors="replace") as f:
-        f.seek(0, os.SEEK_END)
-        while True:
-            line = f.readline()
-            if line:
-                logs.put(f"[bot] {line}")
-            else:
-                time.sleep(0.3)
-
-
-threading.Thread(target=follow_bot_log, daemon=True).start()
+    """Show bot.log as it grows, whoever started the bot (this panel or the remote control)."""
+    open_private(botproc.BOT_LOG, "a").close()
+    f = open(botproc.BOT_LOG, encoding="utf-8", errors="replace")
+    f.seek(0, os.SEEK_END)
+    while True:
+        line = f.readline()
+        if line:
+            logs.put(f"[bot] {line}")
+            continue
+        time.sleep(0.3)
+        try:
+            if os.path.getsize(botproc.BOT_LOG) < f.tell():  # a new log was started
+                f.close()
+                f = open(botproc.BOT_LOG, encoding="utf-8", errors="replace")
+        except FileNotFoundError:
+            pass
 
 
 root = tk.Tk()
@@ -77,131 +73,167 @@ root.title("FishBot")
 root.attributes("-topmost", True)
 frm = ttk.Frame(root, padding=8)
 frm.pack(fill="both", expand=True)
-
-# --- bot ---
-debug_var = tk.BooleanVar(value=False)
-auto_room_var = tk.BooleanVar(value=True)
-bot_btn = ttk.Button(frm, text="▶ Iniciar bot")
-
-
-def toggle_bot():
-    if running("bot"):
-        stop("bot")
-    else:
-        run("bot", ["fishing_bot.py"] + ([] if debug_var.get() else ["--no-debug"])
-            + (["--auto-room"] if auto_room_var.get() else []))
-
-
-bot_btn.configure(command=toggle_bot)
-bot_btn.grid(row=0, column=0, sticky="ew")
-opts = ttk.Frame(frm)
-opts.grid(row=0, column=1, sticky="w")
-ttk.Checkbutton(opts, text="Janela de debug", variable=debug_var).pack(side="left")
-ttk.Checkbutton(opts, text="Trocar de quarto sozinho", variable=auto_room_var).pack(side="left")
-
-# --- quarto ---
-# lista editável: digite um nome novo (ex: INFOBUS_PARK) para cadastrar outro quarto
-room_var = tk.StringVar(value=room_names()[0])
-room_box = ttk.Combobox(frm, textvariable=room_var, values=room_names(), width=16,
-                        postcommand=lambda: room_box.configure(values=room_names()))
-room_box.grid(row=1, column=0, sticky="ew")
-ttk.Button(frm, text="Salvar referência do quarto",
-           command=lambda: run("quarto", ["rooms.py", "capture", room_var.get()])).grid(row=1, column=1, sticky="ew")
-ttk.Button(frm, text="Detectar quarto", command=lambda: run("quarto", ["rooms.py"])).grid(row=2, column=1, sticky="ew")
-ttk.Button(frm, text="Marcar áreas de pesca do quarto",
-           command=lambda: run("quarto", ["rooms.py", "areas", room_var.get()])).grid(row=5, column=0, sticky="ew")
-ttk.Button(frm, text="Marcar ponto de espera do quarto",
-           command=lambda: run("quarto", ["rooms.py", "spot", room_var.get()])).grid(row=5, column=1, sticky="ew")
-
-# --- Linux: display do jogo e área de transferência ---
-if LINUX:
-    GAME_DISPLAY = ENV["GAME_DISPLAY"]
-    X_SOCKET = f"/tmp/.X11-unix/X{GAME_DISPLAY.lstrip(':')}"
-
-    def open_game(tries=25):
-        if not os.path.exists(X_SOCKET):
-            if tries == 25:
-                logs.put(f"[jogo] abrindo display {GAME_DISPLAY}\n")
-                # start_new_session: display e jogo sobrevivem ao fechar o painel
-                subprocess.Popen([os.path.join(HERE, "game_display.sh")], cwd=HERE, start_new_session=True)
-            if tries:
-                root.after(200, open_game, tries - 1)
-            else:
-                logs.put("[jogo] display não abriu\n")
-            return
-        logs.put("[jogo] iniciando Habbo pela Steam\n")
-        subprocess.Popen(["steam", "steam://rungameid/3809900"], start_new_session=True,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-    def toggle_hidden():
-        # Wayland não deixa um app minimizar janela de outro: pede ao KWin via script
-        js = os.path.join(HERE, ".toggle_game.js")
-        with open(js, "w") as f:
-            f.write('for (const w of workspace.windowList())'
-                    f' if (w.caption.endsWith("on {GAME_DISPLAY}")) w.minimized = !w.minimized;')
-        q = ["qdbus-qt6", "org.kde.KWin", "/Scripting"]
-        try:
-            subprocess.run(q + ["org.kde.kwin.Scripting.unloadScript", "fishbot_toggle"], capture_output=True)
-            subprocess.run(q + ["org.kde.kwin.Scripting.loadScript", js, "fishbot_toggle"], capture_output=True, check=True)
-            subprocess.run(q + ["org.kde.kwin.Scripting.start"], capture_output=True, check=True)
-        except (OSError, subprocess.CalledProcessError) as e:
-            logs.put(f"[jogo] não deu para esconder/mostrar (só funciona no KDE): {e}\n")
-
-    ttk.Button(frm, text="Abrir jogo", command=open_game).grid(row=2, column=0, sticky="ew")
-    ttk.Button(frm, text="Esconder / mostrar jogo", command=toggle_hidden).grid(row=4, column=1, sticky="ew")
-
-    def paste():
-        run("colar", ["clip99.py"])
-        root.after(60_000, lambda: stop("colar"))  # não deixa a senha disponível para sempre
-    ttk.Button(frm, text="Enviar área de transferência ao jogo (60s)", command=paste).grid(
-        row=3, column=0, columnspan=2, sticky="ew")
-
-def start_remote():
-    if subprocess.run(["pgrep", "-f", "remote.py"], capture_output=True).returncode == 0:
-        logs.put("[remoto] já está rodando\n")
-    else:
-        # sessão própria: continua no ar depois de fechar o painel
-        subprocess.Popen([sys.executable, "-u", "remote.py"], cwd=HERE, env=ENV, start_new_session=True,
-                         stdout=open(os.path.join(HERE, "remote.log"), "w"), stderr=subprocess.STDOUT)
-        time.sleep(1.5)
-    with open(os.path.join(HERE, "remote.log")) as f:
-        logs.put("".join(f"[remoto] {line}" for line in f.readlines()[-6:]))
-
-
-ttk.Button(frm, text="Ligar controle remoto (celular)", command=start_remote).grid(row=7, column=0, columnspan=2, sticky="ew")
-
-top_var = tk.BooleanVar(value=True)
-ttk.Checkbutton(frm, text="Sempre no topo", variable=top_var,
-                command=lambda: root.attributes("-topmost", top_var.get())).grid(row=4, column=0, sticky="w")
-
-# --- log ---
-log = tk.Text(frm, height=14, width=70, state="disabled", bg="#111", fg="#ddd")
-log.grid(row=6, column=0, columnspan=2, sticky="nsew", pady=(6, 0))
-frm.rowconfigure(6, weight=1)
 frm.columnconfigure(0, weight=1)
 frm.columnconfigure(1, weight=1)
 
 
+def button(text, command, row, column, span=1):
+    b = ttk.Button(frm, text=text, command=command)
+    b.grid(row=row, column=column, columnspan=span, sticky="ew")
+    return b
+
+
+# --- bot ---
+debug_var = tk.BooleanVar(value=False)
+auto_room_var = tk.BooleanVar(value=True)
+started_here = False
+
+
+def in_background(fn):
+    """Stopping waits for the process to end: do not freeze the panel meanwhile."""
+    threading.Thread(target=lambda: logs.put(f"[panel] {fn()}\n"), daemon=True).start()
+
+
+def toggle_bot():
+    global started_here
+    if botproc.running("fishing_bot"):
+        started_here = False
+        in_background(botproc.stop_bot)
+    else:
+        started_here = True
+        logs.put(f"[panel] {botproc.start_bot(auto_room_var.get(), debug_var.get(), ENV)}\n")
+
+
+bot_btn = button("▶ Start bot", toggle_bot, 0, 0)
+pause_btn = button("Pause", lambda: botproc.set_paused(not botproc.paused()), 0, 1)
+opts = ttk.Frame(frm)
+opts.grid(row=1, column=0, columnspan=2, sticky="w")
+ttk.Checkbutton(opts, text="Debug window", variable=debug_var).pack(side="left")
+ttk.Checkbutton(opts, text="Change room by itself", variable=auto_room_var).pack(side="left")
+top_var = tk.BooleanVar(value=True)
+ttk.Checkbutton(opts, text="Always on top", variable=top_var,
+                command=lambda: root.attributes("-topmost", top_var.get())).pack(side="left")
+
+# --- room ---
+# editable list: type a new name (e.g. MY_LAKE) to add another room
+names = room_names()
+room_var = tk.StringVar(value=names[0] if names else "")
+room_box = ttk.Combobox(frm, textvariable=room_var, values=names, width=16,
+                        postcommand=lambda: room_box.configure(values=room_names()))
+room_box.grid(row=2, column=0, sticky="ew")
+
+
+def room_tool(cmd):
+    return lambda: run("room", ["rooms.py", cmd, room_var.get()])
+
+
+button("Detect room", lambda: run("room", ["rooms.py"]), 2, 1)
+button("Save room reference", room_tool("capture"), 3, 0)
+button("Mark the room's fishing areas", room_tool("areas"), 3, 1)
+button("Mark the room's waiting spot", room_tool("spot"), 4, 0)
+button("Statistics", lambda: run("stats", ["stats.py"]), 4, 1)
+
+# --- Linux: the game's display and the clipboard ---
+if LINUX:
+    GAME_DISPLAY = ENV["GAME_DISPLAY"]
+
+    def open_game():
+        from window_utils import display_open
+        if not display_open(GAME_DISPLAY):
+            if GAME_DISPLAY != ":99":
+                return f"display {GAME_DISPLAY} is not open"
+            logs.put("[game] opening display :99\n")
+            # start_new_session: the display and the game survive closing the panel
+            subprocess.Popen(["sh", path("game_display.sh")], cwd=path(), start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            for _ in range(25):
+                time.sleep(0.2)
+                if display_open(GAME_DISPLAY):
+                    break
+            else:
+                return "the display did not open (is Xwayland installed?)"
+        try:
+            subprocess.Popen(["steam", "steam://rungameid/3809900"], start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as e:
+            return f"could not run Steam: {e}"
+        return "starting Habbo through Steam"
+
+    def toggle_hidden():
+        # Wayland does not let an app minimise another one's window: ask KWin with a script
+        js = path(".toggle_game.js")
+        with open_private(js) as f:
+            f.write("for (const w of workspace.windowList())"
+                    f" if (w.caption.endsWith({json.dumps('on ' + GAME_DISPLAY)})) w.minimized = !w.minimized;")
+        q = ["qdbus-qt6", "org.kde.KWin", "/Scripting"]
+        try:
+            subprocess.run(q + ["org.kde.kwin.Scripting.unloadScript", "fishbot_toggle"], capture_output=True, timeout=5)
+            subprocess.run(q + ["org.kde.kwin.Scripting.loadScript", js, "fishbot_toggle"], capture_output=True,
+                           check=True, timeout=5)
+            subprocess.run(q + ["org.kde.kwin.Scripting.start"], capture_output=True, check=True, timeout=5)
+        except (OSError, subprocess.SubprocessError) as e:
+            logs.put(f"[game] could not hide/show it (this only works on KDE): {e}\n")
+
+    button("Open game", lambda: in_background(open_game), 5, 0)
+    button("Hide / show game", toggle_hidden, 5, 1)
+    # clip99.py stops by itself after 60 s: a password is not left available forever
+    button("Send clipboard to the game (60 s)", lambda: run("paste", ["clip99.py", "60"]), 6, 0, 2)
+
+
+def start_remote():
+    if botproc.running("remote"):
+        return "the remote control is already running; its link is in remote.log"
+    # its own session: it stays up after the panel is closed
+    with open_private(path("remote.log")) as out:
+        subprocess.Popen([sys.executable, "-u", path("remote.py")], cwd=path(), env=ENV, start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
+    time.sleep(2)
+    with open(path("remote.log"), encoding="utf-8", errors="replace") as f:
+        return "".join(f"\n[remote] {line.rstrip()}" for line in f.readlines()[-6:])
+
+
+def toggle_remote():
+    if botproc.running("remote"):
+        in_background(lambda: botproc.stop("remote") and "remote control stopped")
+    else:
+        in_background(start_remote)
+
+
+remote_btn = button("", toggle_remote, 7, 0, 2)
+
+# --- log ---
+log_box = tk.Text(frm, height=14, width=76, state="disabled", bg="#111", fg="#ddd")
+log_box.grid(row=8, column=0, columnspan=2, sticky="nsew", pady=(6, 0))
+frm.rowconfigure(8, weight=1)
+
+
 def tick():
-    bot_btn.configure(text="■ Parar bot" if running("bot") else "▶ Iniciar bot")
+    on, paused = botproc.running("fishing_bot"), botproc.paused()
+    bot_btn.configure(text="■ Stop bot" if on else "▶ Start bot")
+    pause_btn.configure(text="Resume" if paused else "Pause", state="normal" if on else "disabled")
+    remote_btn.configure(text=("Stop" if botproc.running("remote") else "Start") + " remote control (phone)")
     lines = []
     while not logs.empty():
         lines.append(logs.get())
     if lines:
-        log.configure(state="normal")
-        log.insert("end", "".join(lines))
-        log.delete("1.0", "end-1000l")  # guarda só as últimas 1000 linhas
-        log.see("end")
-        log.configure(state="disabled")
-    root.after(200, tick)
+        log_box.configure(state="normal")
+        log_box.insert("end", "".join(lines))
+        log_box.delete("1.0", "end-1000l")  # keeps only the last 1000 lines
+        log_box.see("end")
+        log_box.configure(state="disabled")
+    root.after(300, tick)
 
 
 def on_close():
     for name in list(procs):
         stop(name)
+    if started_here:
+        botproc.stop_bot()
     root.destroy()
 
 
+threading.Thread(target=follow_bot_log, daemon=True).start()
+logs.put(f"[panel] hotel: {CONFIG['hotel']} (change it in config.json)\n")
 root.protocol("WM_DELETE_WINDOW", on_close)
 tick()
 root.mainloop()

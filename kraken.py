@@ -1,25 +1,17 @@
-"""Evento do Kraken.
+"""The Kraken event.
 
-Fase 1 "Caçada: acerte o olho vermelho dele!": clicar no olho, que fica preso abaixo do texto "Ponto fraco!".
-Fase 2 "Puxe-o para cima!": janela "TODOS JUNTOS"; o próprio jogo mostra SEGURE (seta >) ou SOLTE (seta <)
-para o Espaço. Teste numa captura: python kraken.py print.png
+Phase 1, the hunt: click the red eye, which is always just below the "weak spot" text.
+Phase 2, pulling: the "all together" window shows an arrow, > to hold and < to release.
+Test on a screenshot: python kraken.py shot.png
 """
-import os
 import sys
 
 import cv2
 import numpy as np
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-EYE_OFFSET = (4, 43)        # olho em relação ao centro do texto "Ponto fraco!" (medido: ±3 px)
-ARROW_OFFSET = (-47, 130)   # seta SEGURE/SOLTE em relação ao centro do título "TODOS JUNTOS"
-_tpl = {}
+import templates
 
-
-def _t(name):
-    if name not in _tpl:
-        _tpl[name] = cv2.imread(os.path.join(HERE, "nav", f"{name}.png"))
-    return _tpl[name]
+_red_weak_spot = None
 
 
 def _best(img, tpl, method=cv2.TM_CCOEFF_NORMED):
@@ -30,40 +22,46 @@ def _best(img, tpl, method=cv2.TM_CCOEFF_NORMED):
 
 
 def _red_text(img):
-    # o texto "Ponto fraco!" é vermelho-escuro: compara só essa cor, o fundo (água, píer, Kraken) varia
+    # the text is dark red: compare that colour only, because the background (water, pier, Kraken) changes
     return (np.abs(img.astype(np.int16) - (0x30, 0x3e, 0xa2)).max(axis=2) <= 28).astype(np.uint8) * 255
 
 
 def event_active(frame):
-    """Banner do evento (barra "Ondas") na tela."""
-    return _best(frame[:200], _t("ondas"))[0] >= 0.85
+    """Is the event banner (the waves bar) on the screen?"""
+    t = templates.image("waves")
+    return t is not None and _best(frame[:200], t)[0] >= 0.85
 
 
 def weak_spot(frame):
-    """Onde clicar no olho do Kraken, ou None."""
-    t = _t("ponto_fraco")
-    score, (x, y) = _best(_red_text(frame), _red_text(t), cv2.TM_CCORR_NORMED)
+    """Where to click on the Kraken's eye, or None."""
+    global _red_weak_spot
+    t = templates.image("weak_spot")
+    if t is None:
+        return None
+    if _red_weak_spot is None:
+        _red_weak_spot = _red_text(t)
+    score, (x, y) = _best(_red_text(frame), _red_weak_spot, cv2.TM_CCORR_NORMED)
     if score < 0.8:
         return None
-    return x + t.shape[1] // 2 + EYE_OFFSET[0], y + t.shape[0] // 2 + EYE_OFFSET[1]
+    dx, dy = templates.offset("weak_spot")
+    return x + t.shape[1] // 2 + dx, y + t.shape[0] // 2 + dy
 
 
 def pull_action(frame):
-    """('hold' | 'release', posição da seta) na janela TODOS JUNTOS, ou None se ela não está aberta."""
-    t = _t("todos_juntos")
-    score, (x, y) = _best(frame, t)
-    if score < 0.85:
+    """('hold' | 'release', arrow position) in the pulling window, or None if it is not open."""
+    arrow = templates.find_target(frame, "all_together")
+    if not arrow:
         return None
-    ax, ay = x + t.shape[1] // 2 + ARROW_OFFSET[0], y + t.shape[0] // 2 + ARROW_OFFSET[1]
+    ax, ay = arrow
     region = frame[max(0, ay - 30):ay + 30, max(0, ax - 30):ax + 30]
-    hold, _ = _best(region, _t("segure"))
-    release, _ = _best(region, _t("solte"))
+    hold, _ = _best(region, templates.image("arrow_hold"))
+    release, _ = _best(region, templates.image("arrow_release"))
     if max(hold, release) < 0.7:
         return None
     return ("hold" if hold > release else "release"), (ax, ay)
 
 
 if __name__ == "__main__":
-    for path in sys.argv[1:]:
-        f = cv2.imread(path)
-        print(path, "evento" if event_active(f) else "-", "olho:", weak_spot(f), "puxar:", pull_action(f))
+    for file in sys.argv[1:]:
+        f = cv2.imread(file)
+        print(file, "event" if event_active(f) else "-", "eye:", weak_spot(f), "pull:", pull_action(f))

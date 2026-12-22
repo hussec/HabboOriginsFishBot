@@ -1,0 +1,20 @@
+{
+  "hotel": "com",
+  "player": "",
+  "auto_room": false,
+  "xp_room": "SNOUTHILL_PIER",
+  "debug": true,
+  "derby": true,
+  "snow_event": false,
+  "max_hours": 0,
+  "start_delay": 10,
+  "motion_interval": 0.25,
+  "save_screenshots": false,
+  "captures_max_mb": 300,
+  "captures_max_days": 7,
+  "remote_bind": "127.0.0.1",
+  "remote_port": 8765,
+  "remote_cert": "",
+  "remote_key": "",
+  "watchdog_minutes": 20
+}

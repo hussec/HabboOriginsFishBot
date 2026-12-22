@@ -1,17 +1,18 @@
-"""Buracos de pesca (mobis) no quarto próprio: achar por tipo, escolher o tipo que rende peixe faltando,
-andar até um tile vizinho livre e pescar com duplo clique (o boneco não anda sozinho até o buraco).
+"""Fishing holes (furniture) in your own room: find them by kind, choose the kind with missing fish, walk to a free tile
+beside one and fish with a double click (the avatar does not walk to the hole by itself).
 
-Teste numa captura: python holes.py print.png
+Test on a screenshot: python holes.py shot.png
 """
-import os
 import sys
 from datetime import datetime, timezone
 
 import cv2
 import numpy as np
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-# modelo em nav/ -> grupo de peixes no fish_data.json (location, ou event para o Arctic)
+import templates
+from fish_map import SKIP_FILE, active, caught, load_fish
+
+# picture in nav/common/ -> its fish in fish_data.json (by location, or by event for Arctic)
 HOLE_TYPES = {
     "hole_arctic": {"event": "arcticdawn"},
     "hole_glukko": {"location": "Glukko Hole"},
@@ -19,19 +20,17 @@ HOLE_TYPES = {
     "hole_sandy": {"location": "Guest Room"},
 }
 MATCH = 0.75
-FLOOR = (100, 151, 151)   # cor do chão do quarto (BGR)
-# tiles vizinhos na grade isométrica (tile de 32x16 px)
-NEIGHBORS = [(16, 8), (-16, 8), (16, -8), (-16, -8)]
-_tpl = {}
+FLOOR = (100, 151, 151)   # colour of the room's floor (BGR)
+# neighbouring tiles on the isometric grid (a tile is 32x16 px)
+NEIGHBOURS = [(16, 8), (-16, 8), (16, -8), (-16, -8)]
+HOLE_ROTATE = 3600        # s on each kind of hole that has missing fish
 
 
 def find_holes(frame):
-    """[(tipo, (x, y) centro)] de todos os buracos visíveis."""
+    """[(kind, (x, y) centre)] of every visible hole."""
     out = []
     for kind in HOLE_TYPES:
-        if kind not in _tpl:
-            _tpl[kind] = cv2.imread(os.path.join(HERE, "nav", f"{kind}.png"))
-        t = _tpl[kind]
+        t = templates.image(kind)
         r = cv2.matchTemplate(frame, t, cv2.TM_CCOEFF_NORMED)
         pts = []
         ys, xs = np.nonzero(r >= MATCH)
@@ -42,9 +41,6 @@ def find_holes(frame):
     return out
 
 
-HOLE_ROTATE = 3600  # s em cada tipo de buraco com peixe faltando
-
-
 def _fish_of(kind, fish):
     sel = HOLE_TYPES[kind]
     if "event" in sel:
@@ -53,13 +49,12 @@ def _fish_of(kind, fish):
 
 
 def best_kinds(present, now=None):
-    """Tipos presentes ordenados pelos peixes que faltam e estão ativos agora (o primeiro é o alvo)."""
-    from fish_map import SKIP_FILE, active, caught, load_fish
+    """Kinds present, ordered by missing fish that are active now (the first is the target), and the count of each."""
     now = now or datetime.now(timezone.utc)
     fish, have = load_fish(), caught() | caught(SKIP_FILE)
     score = {k: sum(1 for f in _fish_of(k, fish) if active(f, now) and f["name"].lower() not in have)
              for k in present}
-    # os peixes que faltam valem o dia todo: um tipo por vez, trocando a cada HOLE_ROTATE s, para todos terem chance
+    # these fish are around all day: one kind at a time, changing every HOLE_ROTATE s, so all of them get a chance
     wanted = [k for k in present if score[k] > 0]
     if wanted:
         first = wanted[int(now.timestamp() // HOLE_ROTATE) % len(wanted)]
@@ -68,10 +63,10 @@ def best_kinds(present, now=None):
 
 
 def stand_point(frame, hole, holes):
-    """Tile de chão livre ao lado do buraco para o boneco ficar."""
-    for dx, dy in NEIGHBORS:
+    """Free floor tile beside the hole for the avatar to stand on."""
+    for dx, dy in NEIGHBOURS:
         x, y = hole[0] + dx, hole[1] + dy
-        if not (0 <= x < frame.shape[1] and 0 <= y < frame.shape[0]):
+        if not (1 <= x < frame.shape[1] - 1 and 1 <= y < frame.shape[0] - 1):
             continue
         if any(abs(x - hx) < 10 and abs(y - hy) < 6 for _, (hx, hy) in holes):
             continue
@@ -82,11 +77,11 @@ def stand_point(frame, hole, holes):
 
 
 if __name__ == "__main__":
-    for path in sys.argv[1:]:
-        f = cv2.imread(path)
-        holes = find_holes(f)
-        kinds = sorted({k for k, _ in holes})
-        order, score = best_kinds(kinds) if kinds else ([], {})
-        print(path, {k: sum(1 for kk, _ in holes if kk == k) for k in kinds}, "faltando agora:", score)
-        for kind, c in holes[:5]:
-            print("  ", kind, c, "ficar em", stand_point(f, c, holes))
+    for file in sys.argv[1:]:
+        img = cv2.imread(file)
+        found = find_holes(img)
+        kinds = sorted({k for k, _ in found})
+        _, missing = best_kinds(kinds) if kinds else ([], {})
+        print(file, {k: sum(1 for kk, _ in found if kk == k) for k in kinds}, "missing now:", missing)
+        for kind, c in found[:5]:
+            print("  ", kind, c, "stand at", stand_point(img, c, found))

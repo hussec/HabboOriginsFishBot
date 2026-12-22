@@ -1,11 +1,12 @@
 #!/bin/sh
-# Abre um servidor X separado (:99) numa janela própria. O jogo roda dentro dele,
-# então o bot captura e clica ali sem usar seu mouse, e a janela pode ser minimizada.
-# Rode ANTES de abrir o jogo.
+# Opens a separate X server (:99) in its own window. The game runs inside it, so the bot can see and click there
+# without using your mouse, and the window can be minimised.
+# Run it BEFORE opening the game.
 
-# O jogo reabre na última posição salva; fora de (0,0) ele fica fora do display de 960x540.
-# Mover a janela depois não serve: o Wine continua achando que ela está na posição antiga e o mouse desalinha.
+# The game reopens at its last saved position; anywhere but (0,0) it falls outside the 960x540 display.
+# Moving the window afterwards does not help: Wine still thinks it is in the old place and the mouse is misaligned.
 PREFS="$HOME/.local/share/Steam/steamapps/compatdata/3809900/pfx/drive_c/users/steamuser/AppData/Roaming/Habbo/Origins/prefs.json"
 [ -f "$PREFS" ] && sed -i -E 's/("window\.(x|y)": )-?[0-9]+/\10/' "$PREFS"
 
-exec Xwayland :99 -geometry 960x540 -decorate
+# -nolisten tcp: never reachable from the network, whoever can connect sees the screen and can type into the game
+exec Xwayland :99 -geometry 960x540 -decorate -nolisten tcp

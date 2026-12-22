@@ -206,11 +206,20 @@ marimo/_static/
 marimo/_lsp/
 __marimo__/
 .toggle_game.js
-captures/
+
+# Your own settings, credentials and history
+config.json
 remote_token.txt
-bot.log
-remote.log
+*.pem
+*.lock
+pause.flag
+last_catch.stamp
+captures/
+*.log
+*.log.1
+.tmp_*
 minigames.csv
 xp.csv
+caught.txt
+skip.txt
 fishing_level.json
-origins_player.txt

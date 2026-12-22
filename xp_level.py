@@ -1,102 +1,109 @@
-"""Nível de pesca: o real pela API oficial do Habbo Origins (nome do jogador em origins_player.txt) e o limite do
-próximo nível pela tabela do br.habbofishing.com/levels; sem internet, estima pela soma do XP dos balões (xp.csv)
-a partir da última leitura, guardada em fishing_level.json.
+"""Fishing level: the real one from the official Habbo Origins API (set "player" in config.json) and the next level's
+limit from the table at br.habbofishing.com/levels. Without them it is estimated by adding the XP of your catches (xp.csv)
+to the last reading, kept in fishing_level.json.
 
-Uso: python xp_level.py            mostra o nível (e grava o real em fishing_level.json)
-     python xp_level.py 83 4436747 4666226   grava uma leitura nova à mão (nível, XP total, XP do próximo nível)
+    python xp_level.py                       show the level (and save the real one to fishing_level.json)
+    python xp_level.py 83 4436747 4666226    save a reading by hand (level, total XP, XP of the next level)
 """
 import csv
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 import urllib.parse
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-LEVEL_FILE = os.path.join(HERE, "fishing_level.json")
-XP_LOG = os.path.join(HERE, "xp.csv")
+import web
+from config import CONFIG
+from util import path, write_atomic
+
+LEVEL_FILE = path("fishing_level.json")
+XP_LOG = path("xp.csv")
+API = f"https://origins.habbo.{CONFIG['hotel']}/api/public"
+LEVELS_URL = "https://br.habbofishing.com/levels"
 
 
 def load():
-    with open(LEVEL_FILE) as f:
-        return json.load(f)
+    """The last reading, or None."""
+    try:
+        with open(LEVEL_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
 
 
 def save(d):
-    with open(LEVEL_FILE, "w") as f:
-        json.dump(d, f, indent=1)
+    write_atomic(LEVEL_FILE, json.dumps(d, indent=1))
+
+
+def _now():
+    return time.strftime("%Y-%m-%d %H:%M:%S")
 
 
 def gained_since(since):
     if not os.path.exists(XP_LOG):
         return 0, 0
-    rows = [r for r in csv.reader(open(XP_LOG)) if len(r) == 3 and r[0] >= since and r[2].isdigit()]
+    with open(XP_LOG, encoding="utf-8", newline="") as f:
+        rows = [r for r in csv.reader(f) if len(r) == 3 and r[0] >= since and r[2].isdigit()]
     return sum(int(r[2]) for r in rows), len(rows)
 
 
-API = "https://origins.habbo.com.br/api/public"
-PLAYER_FILE = os.path.join(HERE, "origins_player.txt")
-
-
-def _json(url):
-    return json.loads(subprocess.run(["curl", "-sf", "--max-time", "15", url], capture_output=True, text=True,
-                                     check=True).stdout)
-
-
 def official():
-    """(nível, XP) de pesca pela API oficial."""
-    with open(PLAYER_FILE) as f:
-        name = f.read().strip()
-    uid = _json(f"{API}/users?name={urllib.parse.quote(name)}")["uniqueId"]
-    d = _json(f"{API}/skills/{uid}?skillType=FISHING")
-    return d["level"], d["experience"]
+    """(level, XP) from the official API."""
+    if not CONFIG["player"]:
+        raise web.WebError('"player" is not set in config.json')
+    try:
+        uid = web.fetch_json(f"{API}/users?name={urllib.parse.quote(CONFIG['player'], safe='')}")["uniqueId"]
+        d = web.fetch_json(f"{API}/skills/{urllib.parse.quote(uid, safe='')}?skillType=FISHING")
+        return int(d["level"]), int(d["experience"])
+    except (KeyError, TypeError, ValueError):
+        raise web.WebError("unexpected answer from the official API") from None
 
 
 def next_level_xp(level):
-    """XP total que o nível level+1 pede, pela tabela de níveis do HabboFishing."""
-    page = subprocess.run(["curl", "-sfL", "--max-time", "15", "https://br.habbofishing.com/levels"],
-                          capture_output=True, text=True, check=True).stdout
-    m = re.search(rf">\s*{level + 1}\s*<.*?>\s*([\d,]+) XP\s*<", page, re.S)
+    """Total XP that level+1 needs, from the HabboFishing table."""
+    m = re.search(rf">\s*{level + 1}\s*<.*?>\s*([\d,]+) XP\s*<", web.fetch(LEVELS_URL), re.S)
     return int(m.group(1).replace(",", "")) if m else None
 
 
 def status():
     try:
         level, xp = official()
-    except Exception as e:
-        return f"(API fora: {e}) " + estimate()
-    old = load() if os.path.exists(LEVEL_FILE) else {}
-    nxt = old.get("next") if old.get("level") == level and old.get("next") else None
+    except web.WebError as e:
+        return f"(official level unavailable: {e}) {estimate()}"
+    old = load() or {}
+    nxt = old.get("next") if old.get("level") == level else None
     if not nxt:
         try:
             nxt = next_level_xp(level)
-        except Exception:
+        except web.WebError:
             pass
-    save({"level": level, "xp": xp, "next": nxt, "since": time.strftime("%Y-%m-%d %H:%M:%S")})
-    up = f"SUBIU para o nível {level}! " if old.get("level") and level > old["level"] else ""
-    left = f", faltam {nxt - xp:,} para o {level + 1}" if nxt else ""
-    return f"{up}Nível {level}: XP {xp:,} (oficial){left}"
+    save({"level": level, "xp": xp, "next": nxt, "since": _now()})
+    up = f"LEVEL UP to {level}! " if old.get("level") and level > old["level"] else ""
+    left = f", {nxt - xp:,} to go for level {level + 1}" if nxt else ""
+    return f"{up}Level {level}: {xp:,} XP (official){left}"
 
 
 def estimate():
     d = load()
+    if not d:
+        return "No reading saved yet. Save one with: python xp_level.py <level> <total XP> <XP of the next level>"
     xp, n = gained_since(d["since"])
     total = d["xp"] + xp
     if d.get("next") and total >= d["next"]:
-        # subiu: o limite do nível seguinte só aparece na Loja de Pesca
-        d.update(level=d["level"] + 1, xp=total, next=None, since=time.strftime("%Y-%m-%d %H:%M:%S"))
+        # levelled up: the next limit only appears in the Fishing Shop
+        d.update(level=d["level"] + 1, xp=total, next=None, since=_now())
         save(d)
-        return f"SUBIU para o nível {d['level']}! (XP {total:,}). Veja o próximo limite na Loja de Pesca."
-    left = f", faltam {d['next'] - total:,} para o {d['level'] + 1}" if d.get("next") else ", próximo limite desconhecido"
-    return f"Nível {d['level']}: XP {total:,} (+{xp:,} em {n} capturas desde {d['since']}){left}"
+        return f"LEVEL UP to {d['level']}! ({total:,} XP). See the next limit in the Fishing Shop."
+    left = f", {d['next'] - total:,} to go for level {d['level'] + 1}" if d.get("next") else ", next limit unknown"
+    return f"Level {d['level']}: {total:,} XP (+{xp:,} from {n} catches since {d['since']}){left}"
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 4:
-        save({"level": int(sys.argv[1]), "xp": int(sys.argv[2]), "next": int(sys.argv[3]),
-              "since": time.strftime("%Y-%m-%d %H:%M:%S")})
+    if len(sys.argv) == 4 and all(a.isdigit() for a in sys.argv[1:]):
+        save({"level": int(sys.argv[1]), "xp": int(sys.argv[2]), "next": int(sys.argv[3]), "since": _now()})
         print(estimate())
-    else:
+    elif len(sys.argv) == 1:
         print(status())
+    else:
+        sys.exit(__doc__)

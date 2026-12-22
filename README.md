@@ -1,244 +1,225 @@
 # 🎣 HabboOriginsFishBot
 
-Bot de autopesca para o Jardim Flutuante do Habbo Hotel: Origins utilizando visão computacional com OpenCV.
+An auto-fishing bot for Habbo Hotel: Origins. It looks at the game window with computer vision (OpenCV) and clicks like a
+player would; it does not read or change the game's memory, files or network traffic.
 
-- 🎬 Vídeo: https://youtu.be/dTrKskl54Vw
-- 🎬 Demo Linux (painel, controle remoto, troca de quarto): [demo.mp4](demo.mp4)
+- 🎬 Video: https://youtu.be/dTrKskl54Vw
+- 🎬 Linux demo (panel, remote control, changing rooms): [demo.mp4](demo.mp4)
 
-## 📋 Descrição
+> ⚠️ **Bots may break the Habbo terms of service and can get your account banned.** This project is for educational
+> purposes. Use it at your own risk.
 
-Este bot automatiza o processo de pesca no Habbo Origins, detectando peixes através da análise de movimento na água e acompanhando a própria boia na água. Utiliza técnicas de Computer Vision para identificar:
-- Movimento de peixes na área da água (através de máscaras HSV)
-- Balão de pesca (template matching)
-- Estados do jogo (procurando, movendo, esperando, pescando)
+## ✨ What it does
 
-## ✨ Features
+- Finds fish by the motion of their shadows, casts at the closest one and waits without clicking until it is caught
+- Plays the Q/E minigame (Hook Havoc)
+- Reads the catch bubble and keeps your collection, XP and statistics
+- Goes to the room with the most missing fish, fishes in the holes of your own room, signs up for the Frenzy Derby, plays the
+  Kraken event, closes windows and reconnects by itself (these need [interface pictures](#-hotel-and-language))
+- Control panel, remote control from your phone, pause, time limit and dry run
 
-- ✅ Detecção automática de peixes usando análise de movimento acumulado
-- ✅ Reconhece a própria boia (só a que aparece depois do clique, perto do peixe) e para de clicar com a linha na água
-- ✅ Máquina de estados para gerenciar o ciclo completo de pesca
-- ✅ Modo debug visual (F1) para acompanhar a detecção em tempo real
-- ✅ Sistema de timeout e recuperação automática de falhas
-- ✅ Captura otimizada de tela com MSS
-- ✅ Integração com janela do cliente Habbo
+## 📦 Installation
 
-## 🛠️ Tecnologias Utilizadas
+You need Python 3.10 or newer (and `curl`, which Windows 10+ and Linux already have).
 
-- **Python 3.x**
-- **OpenCV** - Processamento de imagem e detecção
-- **NumPy** - Operações numéricas e matriciais
-- **PyAutoGUI** - Automação de mouse
-- **MSS** - Captura rápida de tela
-- **Keyboard** - Hotkeys para controle
-- **PyWin32** - Manipulação de janelas do Windows
-- **PyGetWindow** - Listagem de janelas
-
-## 📦 Instalação
-
-1. Clone o repositório:
 ```bash
-git clone https://github.com/seu-usuario/HabboOriginsFishBot.git
+git clone https://github.com/hussec/HabboOriginsFishBot.git
 cd HabboOriginsFishBot
+python -m venv .venv
+.venv/bin/pip install -r requirements.txt
 ```
 
-2. Instale as dependências:
-```bash
-pip install -r requirements.txt
-```
+On Windows the last line is `.venv\Scripts\pip install -r requirements.txt`, and below use `.venv\Scripts\python`.
 
-## 🎮 Como Usar
+## 🎮 Usage
 
-### 1️⃣ Configure o Cliente Habbo Origins
+### Windows
 
-Abra o cliente do Habbo Origins **sem marcar a opção "XL"**. É importante que a janela esteja no tamanho padrão para que as coordenadas funcionem corretamente.
-
-![Cliente Habbo Origins](prints/2.png)
-
-### 2️⃣ Posicione-se no Jardim Flutuante
-
-- Entre no Jardim Flutuante do Habbo Origins
-- Posicione seu personagem próximo ao lago de pesca
-- Certifique-se de que a área do lago está visível na tela
-
-### 3️⃣ Execute o Bot
+1. Open the Habbo Origins client **without the "XL" option**: the coordinates are for the standard 960x540 size.
+2. Enter a fishing room, with the water in view, and run:
 
 ```bash
 python fishing_bot.py
 ```
 
-![Bot em execução](prints/1.png)
+**F1** shows or hides the debug window, **F2** pauses and **F3** stops the bot. The game window must stay visible: if another
+window covers it the bot brings the game to the front, or skips the click. It never clicks on another program.
 
-> ⚠️ **Aviso:** no Windows a janela do jogo não pode ser minimizada durante a pesca (no Linux pode, veja abaixo).
+![Habbo Origins client](prints/2.png)
 
-### 🐧 Linux (Steam/Proton) — com a janela minimizada
+### Linux (Steam/Proton), even with the window minimised
 
-No Linux o jogo roda num servidor X separado (`:99`). O bot captura e clica ali dentro,
-sem usar o seu mouse, e a janela pode ser minimizada.
+The game runs on a separate X server (`:99`). The bot sees and clicks in there, without using your mouse.
+
+1. Open the display (needs Xwayland):
 
 ```bash
-python -m venv .venv && .venv/bin/pip install -r requirements.txt
-./game_display.sh &          # abre a janela do display :99
+./game_display.sh &
 ```
 
-Na Steam: Habbo Hotel Origins → Propriedades → Opções de inicialização: `DISPLAY=:99 %command%`.
-Abra o jogo (ele aparece dentro da janela do `:99`), entre no quarto e rode:
+2. In Steam: Habbo Hotel Origins → Properties → Launch options: `DISPLAY=:99 %command%`
+3. Open the game, enter a room and run:
 
 ```bash
 GAME_DISPLAY=:99 .venv/bin/python fishing_bot.py
 ```
 
-Para colar texto (ex: senha) no jogo: copie no desktop, rode `.venv/bin/python clip99.py` e dê Ctrl+V no jogo.
+The debug window closes with **ESC**. To paste text into the game, copy it on your desktop, run `.venv/bin/python clip99.py`
+(it offers the text for 60 s) and press Ctrl+V in the game.
 
-O debug no Linux fecha com **ESC** na janela de debug (F1 global só funciona no Windows).
-Os scripts `debug_*.py` / `calibrate_*.py` continuam só para Windows.
+### Options
 
-### 🎛️ Painel de controle
+| Option | What it does |
+| --- | --- |
+| `--auto-room` / `--no-auto-room` | go to the room with the most missing fish |
+| `--debug` / `--no-debug` | debug window |
+| `--dry-run` | only show what it would click, without touching the game. Good for a first try |
+| `--max-hours 2` | stop after 2 hours |
 
-`.venv/bin/python control.py` abre um painel (sempre no topo) com: abrir o jogo (já no `:99`), esconder/mostrar o jogo (KDE),
-iniciar/parar o bot, ligar a janela de debug, salvar/detectar quarto, enviar a área de
-transferência ao jogo e ver os logs. Ele fica no seu desktop, fora do `:99`, para não
-aparecer na captura do bot.
+### Control panel
 
-### 📱 Controle remoto (celular)
+`python control.py` opens a small window to start, pause and stop the bot, mark rooms, see statistics and follow the log. On
+Linux it can also open and hide the game (hiding works on KDE only).
 
-`.venv/bin/python remote.py` sobe um servidor web em todos os IPs (porta 8765) e mostra a URL
-com o token. Pelo celular (na VPN): ver a tela do jogo e clicar nela, digitar no chat, Q/E/Esc,
-ligar/desligar o bot (com ou sem troca de quarto) e abrir/fechar o jogo. Sem o token
-(`remote_token.txt`, gerado na 1ª vez) tudo responde 403. O log do bot iniciado pelo remoto fica
-em `bot.log`.
+## ⚙️ Settings
 
-### 🗺️ Reconhecimento de quarto
+Copy `config.example.json` to `config.json` and change what you need. Each setting is explained in [config.py](config.py).
+The main ones:
 
-O bot detecta sozinho em qual quarto você está, comparando a tela com uma referência
-salva em `rooms/`. Salve uma vez por quarto (no quarto, câmera na posição padrão):
+| Setting | Default | |
+| --- | --- | --- |
+| `hotel` | `"com"` | `com`, `com.br` or `es` |
+| `player` | `""` | your Habbo name, to read your official fishing level with `python xp_level.py` |
+| `xp_room` | `"SNOUTHILL_PIER"` | where to go when no missing fish is around; choose one your level can enter |
+| `max_hours` | `0` | stop after this many hours (0 = no limit) |
+| `save_screenshots` | `false` | keep screenshots of catches and minigames in `captures/` |
+| `remote_bind` | `"127.0.0.1"` | address of the remote control |
+
+## 🌍 Hotel and language
+
+The bot recognises buttons and window titles **by picture**, so it needs pictures in the language of your hotel. The set in
+`nav/pt/` is from the Brazilian hotel (`com.br`) and is complete. **For the English and Spanish hotels you have to cut them
+out of your own game once.** Until then fishing, the minigame and your own statistics work, but changing rooms, reconnecting,
+closing windows, the Derby and the events are off.
+
+See what is missing and what each picture is for:
 
 ```bash
-python rooms.py capture GARDEN
-python rooms.py capture SNOUTHILL_PIER
-python rooms.py            # mostra qual quarto foi detectado
+python templates.py
 ```
 
-Para um quarto novo (ex: parque do Infobus), digite o nome no painel e use
-**Marcar áreas de pesca do quarto**: arraste um retângulo em cada parte da água e aperte ENTER
-em cada um; ESC termina. As áreas ficam em `rooms/areas.json` (pode ter várias por quarto).
-Quarto sem áreas marcadas usa a tela toda.
+Open the window in the game and capture its picture, one at a time:
 
-Pelo terminal: `python rooms.py areas INFOBUS_PARK`.
+```bash
+python templates.py capture close
+```
 
-### 🧭 Troca de quarto e peixes que faltam
+Start with `tab_public`, `tab_guest`, `go`, `floating_garden` and `outside_hotel`, which are the ones for changing rooms.
 
-- `fish_map.py`: base de peixes do br.habbofishing.com (`fish_data.json`, horários em UTC).
-  `python fish_map.py agora` lista os que faltam e estão ativos; os que você tem ficam em `caught.txt`.
-- `navigator.py`: entra num quarto pelo navegador do jogo, achando os itens da lista por imagem
-  (`nav/`). Teste: `python navigator.py GARDEN`. Quartos com caminho: Infobus Park, Jardim
-  Flutuante (= Port Hana no site) e Snouthill Pier.
-- Ao entrar num quarto o bot anda até o **ponto de espera** perto da água (o boneco longe não
-  anda no clique do peixe). Ajuste pelo painel: **Marcar ponto de espera do quarto**.
-- Com **Trocar de quarto sozinho** marcado no painel (`--auto-room`), a cada 10 min o bot vai
-  para o quarto com mais peixes faltando naquele horário.
+Catch bubbles are read in any language, by looking for a fish's name before the "!". If a letter is unknown the bubble is
+saved in `captures/`, and you can teach it:
 
-### 🕳️ Buracos de pesca no seu quarto
+```bash
+python chat_ocr.py learn captures/bubble.png "You caught a Tuna! (+305 EXP)"
+```
 
-Rota `MEU_QUARTO` no navegador (Quartos de Hóspedes → Meu(s) → Pesca). No quarto, o bot acha os
-buracos por tipo (`holes.py`: gelo/Arctic, Glukko, Deepgrove, areia/Sandy), escolhe o tipo com mais
-peixes faltando no horário, anda até um tile vizinho livre (o duplo clique não faz o boneco andar)
-e pesca com duplo clique. Sem peixe em 20s, considera o buraco vazio/bloqueado e tenta outro.
+## 📱 Remote control
 
-### 🐙 Evento do Kraken
+`python remote.py` serves a page to see and click the game, type, and start, pause or stop the bot. It prints a private link.
 
-Com o banner do evento na tela o bot para de pescar. Fase "acerte o olho": clica no olho, logo
-abaixo do texto "Ponto fraco!". Fase "TODOS JUNTOS": segura/solta Espaço conforme a seta
-SEGURE/SOLTE do próprio jogo (`kraken.py`). Não desvia das zonas vermelhas no píer.
+By default it only answers this computer. To use it from your phone, connect both to a VPN (Tailscale, WireGuard...) and set
+`remote_bind` to this computer's address **on the VPN**. Do not open the port on your router: whoever has the link controls
+your game.
 
-### ❄️ Evento da neve
+- `python remote.py --new-token` makes the old links stop working.
+- For HTTPS set `remote_cert` and `remote_key` to your PEM files.
+- If the bot catches nothing for `watchdog_minutes` it restarts the game and the bot, at most 3 times in a row.
 
-Com o ícone de floco no canto superior esquerdo o bot para de pescar e joga o evento
-(`snow.py`): duplo clique num "Monte de Neve" para pegar a bola, duplo clique no "Boneco de
-Neve" para arremessar. Como o boneco troca de skin a cada acerto, o bot clica nas
-manchas cor de neve e confere o nome no painel de informação. Quando aparece o quadrado
-vermelho (a bola de volta do boneco), sai de cima dele.
+## 🗺️ Rooms
 
-### 4️⃣ Modo Debug (Opcional)
+The bot recognises the room by comparing the screen with a picture in `rooms/`. Floating Garden (`GARDEN`, "Port Hana" on the
+fishing site), Infobus Park and Snouthill Pier come ready. To add another one, stand in it with the camera in its default
+position and use the panel or:
 
-Pressione **F1** para ativar/desativar o modo debug. No modo debug, você verá:
-- Estado atual do bot (SEARCHING, MOVING, WAITING_BITE, FISHING)
-- Detecção de peixes em tempo real (círculos verdes)
-- Boia na água
-- Visualização do processamento de imagem
+```bash
+python rooms.py areas MY_LAKE
+```
 
-![Detecção de peixes com OpenCV](prints/3.png)
+```bash
+python rooms.py spot MY_LAKE
+```
 
-*A imagem acima mostra como o OpenCV detecta os peixes através da análise de movimento na área da água.*
+The first marks where the water is (drag a box, ENTER, repeat, ESC to finish). The second marks where to wait beside it.
+Rooms without areas use the whole screen.
 
-## 🔧 Arquivos Auxiliares
+**Fishing holes in your own room:** in the room recognised as `MY_ROOM` the bot fishes in the furniture holes (Arctic, Glukko,
+Deepgrove and Sandy). Save your own room with `python rooms.py capture MY_ROOM`.
 
-O projeto inclui scripts de debug e calibração:
+## 🐟 Tools
 
-- `debug_fish.py` - Testa a detecção de peixes
-- `debug_balloon.py` - Testa a detecção do balão
-- `debug_water.py` - Testa a máscara de água
-- `debug_roi.py` - Visualiza a região de interesse
-- `calibrate_x.py` / `calibrate_y.py` - Calibração de coordenadas
-- `get_mouse_pos.py` - Obtém posição do mouse
-- `list_windows.py` - Lista janelas abertas
+| Command | |
+| --- | --- |
+| `python stats.py 7` | catches, XP per hour and minigames of the last 7 days |
+| `python fish_map.py now` | missing fish that are active now |
+| `python fish_map.py update` | download the fish list again |
+| `python derby.py` | next derbies and ranking |
+| `python xp_level.py` | fishing level |
 
-## ⚙️ Como Funciona
+The fish you have caught are in `caught.txt`, one per line: add the ones you already had. Fish in `skip.txt` are ignored when
+choosing a room.
 
-### Estados do Bot
+## 🔧 How it works
 
-1. **SEARCHING** - Procura por peixes usando análise de movimento (prefere o mais perto do último alvo)
-2. **MOVING** - Segue o peixe e reclica nele a cada 4s até a nossa boia cair na água; desiste se o peixe sumir
-3. **FISHING** - Linha na água: não clica mais (o anti auto click trava o estado pescando); termina quando a boia some
+1. **SEARCHING**: compares frames and looks for small moving shadows, darker than the water, inside the fishing areas.
+2. **MOVING**: walks to the fish and clicks it again every 4 s until *our* bobber lands (a new one, close to the click).
+3. **FISHING**: the line is in the water. It does not click, because the game's anti auto click would lock the fishing state.
+   It ends when the fishing bubble over the avatar goes away.
 
-### Detecção de Peixes
+![Bot running](prints/1.png)
+![Fish found by motion](prints/3.png)
 
-O bot utiliza:
-- Conversão para HSV e máscara de água (tons de azul/ciano)
-- Diferença entre frames consecutivos para detectar movimento
-- Acumulação de movimento em 6 frames
-- Só conta movimento de sombras mais escuras que a água (ignora boias e respingos de outros jogadores)
-- Filtragem por área de contorno (50-120 pixels)
+In the minigame it measures the angle of the needle and presses **Q** or **E** to bring it back to the middle. If the keys are
+inverted for you, swap `KEY_LEFT` and `KEY_RIGHT` in `minigame.py`.
 
-### Minigame Q/E (Hook Havoc)
+![Q/E minigame](prints/minigame.png)
+![Golden fish bubble](prints/minigame_golden.png)
 
-Quando o minigame aparece (em qualquer estado), o bot acha a barra verde/vermelha, mede o ângulo
-do ponteiro e aperta **Q** se ele pende para a direita e **E** se pende para a esquerda, até a barra
-encher. Tudo é proporcional à barra, então funciona em qualquer zoom.
+(These screenshots are from the Brazilian hotel.)
 
-![Minigame Q/E em andamento: o bot mantém o ponteiro no meio enquanto a barra verde enche](prints/minigame.png)
+| File | |
+| --- | --- |
+| `fishing_bot.py` | main loop and decisions |
+| `vision.py` | fish, bobbers, avatar and floor |
+| `templates.py`, `nav/` | interface pictures |
+| `window_utils.py` | seeing and controlling the window (Windows and Linux) |
+| `navigator.py`, `rooms.py`, `holes.py` | rooms and fishing holes |
+| `minigame.py`, `kraken.py`, `snow.py`, `derby.py` | minigame and events |
+| `chat_ocr.py`, `font.json` | reading the catch bubbles |
+| `remote.py`, `control.py`, `botproc.py` | remote control, panel, starting and stopping |
+| `web.py` | the only code that uses the internet, limited to a fixed list of sites |
 
-No fim, o balão de captura confirma o peixe (no evento Pesca Frenética todo peixe é dourado e
-vem com minigame). Cada partida vai para `minigames.csv` (jogados/ganhos/perdidos) e a tela é
-gravada em `captures/minigames/` para calibrar.
+Run the tests with:
 
-![Balão de captura do peixe dourado](prints/minigame_golden.png)
+```bash
+pip install pytest && python -m pytest
+```
 
-Se as teclas estiverem
-invertidas, troque `KEY_LEFT`/`KEY_RIGHT` no `minigame.py`. Para testar numa captura:
-`python minigame.py print.png`.
+## 🔒 Privacy
 
-### Timeouts
+Everything stays on your computer. The bot itself never goes online; only `fish_map.py update`, `derby.py` and `xp_level.py`
+do, to the fishing site and the official Habbo API. `config.json`, the remote control's token, logs, screenshots and your
+history are in `.gitignore`. Screenshots can show other players' chat, so look at them before sharing.
 
-- 20s sem encontrar peixe → reinicia busca
-- 6s sem ver o peixe perseguido → procura outro
-- 40s tentando chegar e lançar → reinicia ciclo
+## 📄 Licence
 
-## 📄 Licença
+GNU General Public License v3. See [LICENSE](LICENSE).
 
-Este projeto está sob a licença MIT. Veja o arquivo [LICENSE](LICENSE) para mais detalhes.
+## Credits
 
-## ⚠️ Aviso
+- MrCR - Developer and enthusiast
+- cori01 - Showed up in the screenshot :D
+- Claude (Anthropic) - Pair programming: Linux port, Derby, Kraken and official API
+- [habbofishing.com](https://br.habbofishing.com) - Derby schedule and ranking, level table and rooms
+- [Habbo Origins public API](https://www.habbo.com.br/api/public/api-docs/) - Official fishing level and XP
 
-Este bot é apenas para fins educacionais. O uso de bots pode violar os termos de serviço do Habbo Hotel. Use por sua conta e risco.
-
----
-
-## Créditos
-
- - MrCR - Desenvolvedor entusiasta
- - cori01 - Apareceu no print :D
- - Claude (Anthropic) - Par de programação: port para Linux, Derby, Kraken e API oficial
- - [habbofishing.com](https://br.habbofishing.com) - Agenda e ranking do Derby, tabela de níveis e quartos
- - [API pública do Habbo Origins](https://www.habbo.com.br/api/public/api-docs/) - Nível e XP de pesca oficiais
-
-**Desenvolvido com ❤️ para a comunidade Habbo Origins**
+**Made with ❤️ for the Habbo Origins community**
